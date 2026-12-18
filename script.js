@@ -1,5 +1,10 @@
 
 (() => {
+"use strict";
+
+// =====================================
+// 1. GAME ELEMENTS
+// =====================================
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -17,11 +22,12 @@ let particles = [];
 let powerups = [];
 
 let score = 0;
-let best = +(localStorage.getItem("neonBest") || 0);
+let best = Number(localStorage.getItem("neonBest") || 0);
 let level = 1;
 let lives = 3;
 
-let aim = { x: 180, y: 300 };
+let gunX = W / 2;
+let aim = { x: W / 2, y: 100 };
 
 let drag = false;
 let playing = false;
@@ -30,11 +36,14 @@ let gameOver = false;
 
 let shotCooldown = 0;
 let spawnClock = 0;
+
 let sound = true;
 let audio = null;
 
 let rapid = 0;
 let shield = 0;
+
+let lastTime = 0;
 
 const colors = [
   "#45e7ff",
@@ -47,13 +56,15 @@ const colors = [
 $("best").textContent = best;
 
 
-// RESIZE CANVAS
+// =====================================
+// 2. CANVAS RESIZE
+// =====================================
 
 function resize() {
 
   const r = wrap.getBoundingClientRect();
 
-  dpr = Math.min(devicePixelRatio || 1, 2);
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   W = r.width;
   H = r.height;
@@ -62,13 +73,40 @@ function resize() {
   canvas.height = Math.round(H * dpr);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  gunX = clampGun(gunX);
+
+  if (!playing) {
+    gunX = W / 2;
+  }
 }
 
 new ResizeObserver(resize).observe(wrap);
+
 resize();
 
+window.addEventListener("orientationchange", () => {
+  setTimeout(resize, 150);
+});
 
-// SOUND SYSTEM
+
+// =====================================
+// 3. GUN POSITION SYSTEM
+// =====================================
+
+function clampGun(x) {
+
+  return Math.max(
+    22,
+    Math.min(W - 22, x)
+  );
+
+}
+
+
+// =====================================
+// 4. SOUND SYSTEM
+// =====================================
 
 function beep(freq = 440, dur = 0.06) {
 
@@ -105,21 +143,27 @@ function beep(freq = 440, dur = 0.06) {
     oscillator.start();
     oscillator.stop(audio.currentTime + dur);
 
-  } catch (e) {}
+  } catch (error) {}
+
 }
 
 
-// HUD UPDATE
+// =====================================
+// 5. HUD UPDATE
+// =====================================
 
 function updateHud() {
 
   $("score").textContent = score;
   $("best").textContent = best;
   $("level").textContent = level;
+
 }
 
 
-// CREATE NEW BALLS
+// =====================================
+// 6. SPAWN BALLS
+// =====================================
 
 function spawnRow() {
 
@@ -137,13 +181,15 @@ function spawnRow() {
     const hp = Math.max(
       1,
       Math.floor(
-        (level + 1) * (0.55 + Math.random() * 0.55)
+        (level + 1) *
+        (0.55 + Math.random() * 0.55)
       )
     );
 
     balls.push({
 
-      x: gap * (i + 1) + (Math.random() - 0.5) * 8,
+      x: gap * (i + 1) +
+        (Math.random() - 0.5) * 8,
 
       y: 24 - r,
 
@@ -162,10 +208,13 @@ function spawnRow() {
     });
 
   }
+
 }
 
 
-// START GAME
+// =====================================
+// 7. START GAME
+// =====================================
 
 function startGame() {
 
@@ -178,6 +227,8 @@ function startGame() {
   particles = [];
   powerups = [];
 
+  gunX = W / 2;
+
   rapid = 0;
   shield = 0;
 
@@ -187,6 +238,7 @@ function startGame() {
   gameOver = false;
   paused = false;
   playing = true;
+  drag = false;
 
   spawnRow();
 
@@ -198,15 +250,20 @@ function startGame() {
 
   toast("GOOD LUCK!");
 
+  beep(600, 0.1);
+
 }
 
 
-// GAME OVER
+// =====================================
+// 8. GAME OVER
+// =====================================
 
 function endGame() {
 
   playing = false;
   gameOver = true;
+  drag = false;
 
   best = Math.max(best, score);
 
@@ -224,52 +281,66 @@ function endGame() {
 }
 
 
-// SHOOT BALL
+// =====================================
+// 9. SHOOTING SYSTEM
+// =====================================
 
 function shoot() {
 
-  if (!playing || paused || shotCooldown > 0) {
+  if (
+    !playing ||
+    paused ||
+    shotCooldown > 0
+  ) {
     return;
   }
 
-  const dx = aim.x - W / 2;
-
-  let dy = aim.y - (H - 48);
-
-  const len = Math.hypot(dx, dy) || 1;
-
-  if (dy > -15) {
-    dy = -Math.abs(dy) - 30;
-  }
-
-  const finalLen = Math.hypot(dx, dy) || 1;
-
   const speed = rapid > 0 ? 13 : 11;
+
+  // Main bullet
 
   shots.push({
 
-    x: W / 2,
+    x: gunX,
     y: H - 48,
 
-    vx: dx / finalLen * speed,
-    vy: dy / finalLen * speed,
+    vx: 0,
+    vy: -speed,
 
     r: 6,
+
     color: "#e9fcff"
 
   });
+
+  // Rapid fire extra bullets
 
   if (rapid > 0) {
 
     shots.push({
 
-      x: W / 2 - 8,
+      x: gunX - 8,
       y: H - 48,
 
-      vx: dx / finalLen * speed - 0.6,
-      vy: dy / finalLen * speed,
+      vx: 0,
+      vy: -speed,
 
       r: 4,
+
+      color: "#ffd166"
+
+    });
+
+    shots.push({
+
+      x: gunX + 8,
+      y: H - 48,
+
+      vx: 0,
+      vy: -speed,
+
+      r: 4,
+
       color: "#ffd166"
 
     });
@@ -283,7 +354,9 @@ function shoot() {
 }
 
 
-// PARTICLE EFFECT
+// =====================================
+// 10. PARTICLE EFFECT
+// =====================================
 
 function burst(x, y, color, n = 7) {
 
@@ -294,15 +367,15 @@ function burst(x, y, color, n = 7) {
 
     particles.push({
 
-      x,
-      y,
+      x: x,
+      y: y,
 
       vx: Math.cos(a) * s,
       vy: Math.sin(a) * s,
 
       life: 25 + Math.random() * 15,
 
-      color
+      color: color
 
     });
 
@@ -311,11 +384,13 @@ function burst(x, y, color, n = 7) {
 }
 
 
-// BALL DAMAGE
+// =====================================
+// 11. BALL DAMAGE
+// =====================================
 
-function hitBall(b, damage = 1) {
+function hitBall(b) {
 
-  b.hp -= damage;
+  b.hp--;
 
   burst(b.x, b.y, b.color, 4);
 
@@ -325,12 +400,15 @@ function hitBall(b, damage = 1) {
 
     burst(b.x, b.y, b.color, 13);
 
+    // Random power-up
+
     if (Math.random() < 0.075) {
 
       powerups.push({
 
         x: b.x,
         y: b.y,
+
         r: 10,
 
         type: Math.random() < 0.5
@@ -356,23 +434,30 @@ function hitBall(b, damage = 1) {
 }
 
 
-// TOAST MESSAGE
+// =====================================
+// 12. TOAST MESSAGE
+// =====================================
 
 function toast(message) {
 
   $("toast").textContent = message;
+
   $("toast").style.opacity = 1;
 
   clearTimeout(toast.timer);
 
   toast.timer = setTimeout(() => {
+
     $("toast").style.opacity = 0;
+
   }, 1000);
 
 }
 
 
-// TOUCH CONTROLS
+// =====================================
+// 13. ANDROID TOUCH CONTROLS
+// =====================================
 
 function pointer(e) {
 
@@ -387,42 +472,78 @@ function pointer(e) {
 
 }
 
+
+// Finger touches game screen
+
 canvas.addEventListener("pointerdown", e => {
 
   if (!playing || paused) return;
 
+  e.preventDefault();
+
   drag = true;
 
-  aim = pointer(e);
+  const pos = pointer(e);
+
+  gunX = clampGun(pos.x);
+
+  aim = pos;
 
   canvas.setPointerCapture(e.pointerId);
 
 });
 
+
+// Finger moves left or right
+
 canvas.addEventListener("pointermove", e => {
 
-  if (drag) {
-    aim = pointer(e);
-  }
+  if (!drag || !playing || paused) return;
+
+  e.preventDefault();
+
+  const pos = pointer(e);
+
+  gunX = clampGun(pos.x);
+
+  aim = pos;
 
 });
+
+
+// Finger release
 
 canvas.addEventListener("pointerup", e => {
 
-  if (drag) {
+  if (!drag) return;
 
-    aim = pointer(e);
+  e.preventDefault();
 
-    drag = false;
+  const pos = pointer(e);
 
-    shoot();
+  gunX = clampGun(pos.x);
 
-  }
+  aim = pos;
+
+  drag = false;
+
+  shoot();
 
 });
 
 
-// BUTTON CONTROLS
+// Cancel touch safely
+
+canvas.addEventListener("pointercancel", () => {
+
+  drag = false;
+
+});
+
+
+// =====================================
+// 14. BUTTON CONTROLS
+// =====================================
 
 $("fire").addEventListener("pointerdown", e => {
 
@@ -432,16 +553,22 @@ $("fire").addEventListener("pointerdown", e => {
 
 });
 
+
 $("start").onclick = startGame;
+
 $("again").onclick = startGame;
+
 $("pauseRestart").onclick = startGame;
+
 
 $("home").onclick = () => {
 
   $("overScreen").classList.add("hidden");
+
   $("startScreen").classList.remove("hidden");
 
 };
+
 
 $("pause").onclick = () => {
 
@@ -449,12 +576,15 @@ $("pause").onclick = () => {
 
   paused = !paused;
 
+  drag = false;
+
   $("pauseScreen").classList.toggle(
     "hidden",
     !paused
   );
 
 };
+
 
 $("resume").onclick = () => {
 
@@ -464,11 +594,13 @@ $("resume").onclick = () => {
 
 };
 
+
 $("restart").onclick = () => {
 
   startGame();
 
 };
+
 
 $("sound").onclick = () => {
 
@@ -483,17 +615,22 @@ $("sound").onclick = () => {
 };
 
 
-// DRAW NUMBERED BALLS
+// =====================================
+// 15. DRAW BALLS
+// =====================================
 
 function drawBall(b) {
 
   const g = ctx.createRadialGradient(
+
     b.x - b.r * 0.35,
     b.y - b.r * 0.4,
     2,
+
     b.x,
     b.y,
     b.r
+
   );
 
   g.addColorStop(0, "#ffffff");
@@ -506,25 +643,37 @@ function drawBall(b) {
   ctx.shadowBlur = 13;
 
   ctx.beginPath();
-  ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+
+  ctx.arc(
+    b.x,
+    b.y,
+    b.r,
+    0,
+    Math.PI * 2
+  );
+
   ctx.fill();
 
   ctx.shadowBlur = 0;
 
   ctx.strokeStyle = "#ffffff88";
   ctx.lineWidth = 1.3;
+
   ctx.stroke();
+
+  // Number
 
   ctx.fillStyle = "#fff";
 
-  ctx.font = `bold ${Math.max(12, b.r * 0.85)}px system-ui`;
+  ctx.font =
+    `bold ${Math.max(12, b.r * 0.85)}px system-ui`;
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
   ctx.fillText(b.hp, b.x, b.y + 0.5);
 
-  // HEALTH BAR
+  // Health bar
 
   ctx.fillStyle = "#ffffff55";
 
@@ -547,21 +696,27 @@ function drawBall(b) {
 }
 
 
-// DRAW GAME
+// =====================================
+// 16. DRAW GAME
+// =====================================
 
 function draw() {
 
   ctx.clearRect(0, 0, W, H);
 
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  const bg = ctx.createLinearGradient(
+    0, 0, 0, H
+  );
 
   bg.addColorStop(0, "#101936");
   bg.addColorStop(1, "#14102b");
 
   ctx.fillStyle = bg;
+
   ctx.fillRect(0, 0, W, H);
 
-  // STARS
+
+  // Stars
 
   for (let i = 0; i < 35; i++) {
 
@@ -569,60 +724,89 @@ function draw() {
     const y = (i * 157) % H;
 
     ctx.fillStyle = "#ffffff22";
+
     ctx.fillRect(x, y, 1.4, 1.4);
 
   }
 
-  // DANGER LINE
+
+  // Danger line
 
   ctx.strokeStyle = "#ffffff12";
+
   ctx.setLineDash([5, 7]);
 
   ctx.beginPath();
+
   ctx.moveTo(0, H - 105);
   ctx.lineTo(W, H - 105);
+
   ctx.stroke();
 
   ctx.setLineDash([]);
 
-  // BALLS
+
+  // Draw balls
 
   balls.forEach(drawBall);
 
-  // SHOTS
+
+  // Draw bullets
 
   shots.forEach(s => {
 
     ctx.fillStyle = s.color;
+
     ctx.shadowColor = s.color;
     ctx.shadowBlur = 12;
 
     ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+
+    ctx.arc(
+      s.x,
+      s.y,
+      s.r,
+      0,
+      Math.PI * 2
+    );
+
     ctx.fill();
 
     ctx.shadowBlur = 0;
 
   });
 
-  // POWERUPS
+
+  // Powerups
 
   powerups.forEach(p => {
 
     ctx.fillStyle =
-      p.type === "rapid" ? "#ffd166" : "#7cff9b";
+      p.type === "rapid"
+        ? "#ffd166"
+        : "#7cff9b";
 
     ctx.shadowColor = ctx.fillStyle;
     ctx.shadowBlur = 15;
 
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+
+    ctx.arc(
+      p.x,
+      p.y,
+      p.r,
+      0,
+      Math.PI * 2
+    );
+
     ctx.fill();
 
     ctx.shadowBlur = 0;
 
     ctx.fillStyle = "#17203e";
+
     ctx.font = "bold 12px system-ui";
+
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
@@ -634,37 +818,55 @@ function draw() {
 
   });
 
-  // PARTICLES
+
+  // Particles
 
   particles.forEach(p => {
 
-    ctx.globalAlpha = Math.max(0, p.life / 35);
+    ctx.globalAlpha = Math.max(
+      0,
+      p.life / 35
+    );
 
     ctx.fillStyle = p.color;
 
-    ctx.fillRect(p.x, p.y, 3, 3);
+    ctx.fillRect(
+      p.x,
+      p.y,
+      3,
+      3
+    );
 
     ctx.globalAlpha = 1;
 
   });
 
-  // SHOOTER
 
-  const lx = W / 2;
+  // =================================
+  // DRAW MOVABLE GUN
+  // =================================
+
+  const lx = gunX;
   const ly = H - 48;
 
   ctx.save();
 
   ctx.translate(lx, ly);
 
+  // Gun points toward aim
+
   let dx = aim.x - lx;
   let dy = aim.y - ly;
 
-  if (dy > 0) dy = -dy;
+  if (dy > -10) {
+    dy = -Math.abs(dy) - 30;
+  }
 
-  const a = Math.atan2(dy, dx);
+  const angle = Math.atan2(dy, dx);
 
-  ctx.rotate(a + Math.PI / 2);
+  ctx.rotate(angle + Math.PI / 2);
+
+  // Gun body
 
   ctx.fillStyle = "#5cecff";
 
@@ -679,28 +881,51 @@ function draw() {
   ctx.lineTo(11, 14);
 
   ctx.closePath();
+
   ctx.fill();
 
   ctx.shadowBlur = 0;
 
   ctx.restore();
 
+
+  // Gun base
+
   ctx.fillStyle = "#fff";
 
   ctx.beginPath();
-  ctx.arc(lx, ly + 13, 10, 0, Math.PI * 2);
+
+  ctx.arc(
+    lx,
+    ly + 13,
+    10,
+    0,
+    Math.PI * 2
+  );
+
   ctx.fill();
 
   ctx.fillStyle = "#45e7ff";
 
   ctx.beginPath();
-  ctx.arc(lx, ly + 13, 6, 0, Math.PI * 2);
+
+  ctx.arc(
+    lx,
+    ly + 13,
+    6,
+    0,
+    Math.PI * 2
+  );
+
   ctx.fill();
 
-  // LIVES
+
+  // Lives
 
   ctx.fillStyle = "#c8d4ff";
+
   ctx.font = "11px system-ui";
+
   ctx.textAlign = "center";
 
   ctx.fillText(
@@ -709,7 +934,8 @@ function draw() {
     H - 12
   );
 
-  // SHIELD EFFECT
+
+  // Shield effect
 
   if (shield > 0) {
 
@@ -717,7 +943,15 @@ function draw() {
     ctx.lineWidth = 2;
 
     ctx.beginPath();
-    ctx.arc(lx, ly, 27, 0, Math.PI * 2);
+
+    ctx.arc(
+      lx,
+      ly,
+      27,
+      0,
+      Math.PI * 2
+    );
+
     ctx.stroke();
 
   }
@@ -725,200 +959,246 @@ function draw() {
 }
 
 
-// MAIN GAME LOOP
+// =====================================
+// 17. GAME UPDATE
+// =====================================
 
-let last = 0;
+function update(dt) {
 
-function loop(t) {
+  if (!playing || paused) return;
 
-  const dt = Math.min(32, t - last || 16);
+  const f = dt / 16.67;
 
-  last = t;
+  shotCooldown = Math.max(
+    0,
+    shotCooldown - dt / 1000
+  );
 
-  if (playing && !paused) {
+  rapid = Math.max(
+    0,
+    rapid - dt / 1000
+  );
 
-    const f = dt / 16.67;
+  shield = Math.max(
+    0,
+    shield - dt / 1000
+  );
 
-    shotCooldown = Math.max(
-      0,
-      shotCooldown - dt / 1000
-    );
 
-    rapid = Math.max(0, rapid - dt / 1000);
-    shield = Math.max(0, shield - dt / 1000);
+  // Spawn timer
 
-    spawnClock += dt;
+  spawnClock += dt;
 
-    // SPAWN NEW BALLS
+  if (
+    spawnClock >
+    Math.max(900, 2400 - level * 100)
+  ) {
 
-    if (spawnClock > Math.max(900, 2400 - level * 100)) {
+    spawnClock = 0;
 
-      spawnClock = 0;
+    spawnRow();
 
-      spawnRow();
+  }
 
-    }
 
-    // BALL MOVEMENT
+  // Move balls
 
-    for (const b of balls) {
-      b.y += b.speed * f;
-    }
+  for (const b of balls) {
 
-    // SHOT MOVEMENT
+    b.y += b.speed * f;
 
-    for (const s of shots) {
+  }
 
-      s.x += s.vx * f;
-      s.y += s.vy * f;
 
-    }
+  // Move bullets
 
-    // COLLISION DETECTION
+  for (const s of shots) {
 
-    for (let i = shots.length - 1; i >= 0; i--) {
+    s.x += s.vx * f;
+    s.y += s.vy * f;
 
-      const s = shots[i];
+  }
 
-      if (
-        s.y < -15 ||
-        s.x < -15 ||
-        s.x > W + 15
-      ) {
 
-        shots.splice(i, 1);
-        continue;
+  // Collision detection
 
-      }
+  for (
+    let i = shots.length - 1;
+    i >= 0;
+    i--
+  ) {
 
-      let hit = false;
+    const s = shots[i];
 
-      for (const b of [...balls]) {
+    if (
+      s.y < -15 ||
+      s.x < -15 ||
+      s.x > W + 15
+    ) {
 
-        const distance = Math.hypot(
-          s.x - b.x,
-          s.y - b.y
-        );
+      shots.splice(i, 1);
 
-        if (distance < s.r + b.r) {
-
-          hitBall(b);
-
-          hit = true;
-
-          break;
-
-        }
-
-      }
-
-      if (hit) {
-        shots.splice(i, 1);
-      }
+      continue;
 
     }
 
-    // POWERUP MOVEMENT AND COLLECTION
-
-    for (const p of [...powerups]) {
-
-      p.y += 0.7 * f;
-
-      if (
-        Math.hypot(
-          p.x - W / 2,
-          p.y - (H - 48)
-        ) < 28
-      ) {
-
-        if (p.type === "rapid") {
-          rapid = 8;
-        } else {
-          shield = 8;
-        }
-
-        toast(
-          p.type === "rapid"
-            ? "RAPID FIRE!"
-            : "SHIELD!"
-        );
-
-        powerups.splice(
-          powerups.indexOf(p),
-          1
-        );
-
-        beep(1000, 0.12);
-
-      } else if (p.y > H) {
-
-        powerups.splice(
-          powerups.indexOf(p),
-          1
-        );
-
-      }
-
-    }
-
-    // LIFE SYSTEM
+    let hit = false;
 
     for (const b of [...balls]) {
 
-      if (b.y + b.r > H - 90) {
+      const distance = Math.hypot(
+        s.x - b.x,
+        s.y - b.y
+      );
 
-        if (shield <= 0) {
+      if (distance < s.r + b.r) {
 
-          lives--;
+        hitBall(b);
 
-          beep(110, 0.15);
+        hit = true;
 
-        }
-
-        balls.splice(balls.indexOf(b), 1);
-
-        if (lives <= 0) {
-
-          endGame();
-
-          break;
-
-        }
+        break;
 
       }
 
     }
 
-    // PARTICLE MOVEMENT
+    if (hit) {
 
-    for (const p of particles) {
-
-      p.x += p.vx * f;
-      p.y += p.vy * f;
-
-      p.life -= f;
-
-    }
-
-    particles = particles.filter(
-      p => p.life > 0
-    );
-
-    // LEVEL SYSTEM
-
-    if (score >= level * 250) {
-
-      level++;
-
-      updateHud();
-
-      toast("LEVEL " + level + "!");
-
-      beep(1100, 0.15);
+      shots.splice(i, 1);
 
     }
 
   }
+
+
+  // Powerups
+
+  for (const p of [...powerups]) {
+
+    p.y += 0.7 * f;
+
+    // Collect near the movable gun
+
+    if (
+      Math.hypot(
+        p.x - gunX,
+        p.y - (H - 48)
+      ) < 28
+    ) {
+
+      if (p.type === "rapid") {
+
+        rapid = 8;
+
+        toast("RAPID FIRE!");
+
+      } else {
+
+        shield = 8;
+
+        toast("SHIELD!");
+
+      }
+
+      powerups.splice(
+        powerups.indexOf(p),
+        1
+      );
+
+      beep(1000, 0.12);
+
+    } else if (p.y > H) {
+
+      powerups.splice(
+        powerups.indexOf(p),
+        1
+      );
+
+    }
+
+  }
+
+
+  // Lives and danger
+
+  for (const b of [...balls]) {
+
+    if (b.y + b.r > H - 90) {
+
+      if (shield <= 0) {
+
+        lives--;
+
+        beep(110, 0.15);
+
+      }
+
+      balls.splice(
+        balls.indexOf(b),
+        1
+      );
+
+      if (lives <= 0) {
+
+        endGame();
+
+        return;
+
+      }
+
+    }
+
+  }
+
+
+  // Particles
+
+  for (const p of particles) {
+
+    p.x += p.vx * f;
+    p.y += p.vy * f;
+
+    p.life -= f;
+
+  }
+
+  particles = particles.filter(
+    p => p.life > 0
+  );
+
+
+  // Level system
+
+  if (score >= level * 250) {
+
+    level++;
+
+    updateHud();
+
+    toast("LEVEL " + level + "!");
+
+    beep(1100, 0.15);
+
+  }
+
+}
+
+
+// =====================================
+// 18. MAIN GAME LOOP
+// =====================================
+
+function loop(t) {
+
+  const dt = Math.min(
+    32,
+    t - lastTime || 16
+  );
+
+  lastTime = t;
+
+  update(dt);
 
   draw();
 
@@ -927,7 +1207,13 @@ function loop(t) {
 }
 
 
-// START ANIMATION
+// =====================================
+// 19. INITIALIZE GAME
+// =====================================
+
+updateHud();
+
+gunX = W / 2;
 
 requestAnimationFrame(loop);
 
